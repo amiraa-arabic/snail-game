@@ -7,7 +7,7 @@
 <meta name="claude:search" content="لعبة أركيد تعليمية ثلاثية الأبعاد بالعربية: حلزون ساعي بريد يجري على طريق ملتوٍ في الفضاء، يجمع الرسائل ويتفادى العقبات ويعبر بوابة الإجابة الصحيحة. An Arabic snail racing game for elementary pupils.">
 <link href="https://fonts.googleapis.com/css2?family=Baloo+Bhaijaan+2:wght@500;800&display=swap" rel="stylesheet">
 <style>
-*{box-sizing:border-box;margin:0;padding:0}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;overflow:hidden}
 body{font-family:'Baloo Bhaijaan 2',Tahoma,sans-serif;color:#fff;background:radial-gradient(ellipse at 30% 25%,#7b2a9e,transparent 55%),radial-gradient(ellipse at 80% 40%,#c2386b,transparent 45%),#1c0f47;touch-action:none;user-select:none}
 canvas{position:fixed;inset:0}
@@ -29,8 +29,9 @@ canvas{position:fixed;inset:0}
 h1{font-size:34px;color:#7b2a9e}
 button{font:800 22px 'Baloo Bhaijaan 2',Tahoma,sans-serif;border:0;border-radius:16px;background:#19a974;color:#fff;padding:8px 26px;margin:8px 4px 0;cursor:pointer}
 button:focus-visible{outline:4px solid #ffd23f}
-#pad{position:fixed;bottom:calc(10px + env(safe-area-inset-bottom,0px));left:10px;right:10px;display:flex;gap:10px;direction:ltr}
-#pad button{flex:1;margin:0;background:#ffffff33;touch-action:none}
+#card{z-index:3}
+#pad{z-index:2;position:fixed;bottom:calc(10px + env(safe-area-inset-bottom,0px));left:10px;right:10px;display:flex;gap:10px;direction:ltr}
+#pad button{flex:1;margin:0;min-height:64px;font-size:28px;border:3px solid #fff;background:#ffffff55;touch-action:none}
 </style>
 </head>
 <body>
@@ -128,7 +129,7 @@ function beep(f,len=.12){try{ac=ac||new AudioContext();const o=ac.createOscillat
 let msgT=0;function toast(t,s=1.6){$('toast').textContent=t;msgT=s}
 
 let state='menu',x=0,vx=0,h=0,vy=0,lives,score,mail,right,total,boost,safe,tank,items,queue,cur,action,nextQ,lastP;
-const keys={};
+const keys={};let drag=null,touch=null;
 function reach(){
   if(!rest.length){finish();return}
   state='stop';beep(520);setTimeout(()=>beep(780,.3),150);
@@ -137,11 +138,12 @@ function reach(){
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 function card(html,btn,fn){
   for(const k in keys)keys[k]=false;
+  drag=touch=null;
   $('box').innerHTML=html+'<div><button id="go">'+btn+'</button></div>';$('card').style.display='flex';
   $('go').onclick=()=>{$('card').style.display='none';fn()};$('go').focus();
 }
 function menu(){
-  card('<h1>الحلزون ساعي البريد</h1><p>'+LEVEL.title+'</p><p>تحرّك بالسهمين، واقفز بالمسطرة، واعبر بوابة الإجابة الصحيحة.</p>','قصة الاستماع',()=>
+  card('<h1>الحلزون ساعي البريد</h1><p>'+LEVEL.title+'</p><p>اسحب صباعك يمين وشمال، والمس الشاشة لتقفز (أو استخدم الأسهم والمسطرة)، واعبر بوابة الإجابة الصحيحة.</p>','قصة الاستماع',()=>
   card('<p><b>يقرأ ولي الأمر القصة مرتين أو ثلاثًا:</b></p><p>'+LEVEL.story+'</p>','ابدأ اللعب',start));
 }
 function clear(){(items||[]).forEach(o=>scene.remove(o.m));items=[]}
@@ -198,13 +200,29 @@ document.querySelectorAll('#pad button').forEach(b=>{
   b.onpointerdown=()=>press(b.dataset.k,true);
   b.onpointerup=b.onpointerleave=b.onpointercancel=()=>keys[b.dataset.k]=false;
 });
+const cv=R.domElement;cv.style.touchAction='none';
+cv.addEventListener('pointerdown',e=>{if(state=='play')touch={id:e.pointerId,px:e.clientX,py:e.clientY,x,t:performance.now(),moved:false,jumped:false}});
+addEventListener('pointermove',e=>{
+  if(!touch||e.pointerId!=touch.id)return;
+  const dx=e.clientX-touch.px,dy=e.clientY-touch.py;
+  if(Math.hypot(dx,dy)>14)touch.moved=true;
+  if(touch.moved)drag=Math.max(-4,Math.min(4,touch.x+dx/innerWidth*14));
+  if(dy<-45&&!touch.jumped){touch.jumped=true;jump()}
+});
+const lift=e=>{
+  if(!touch||e.pointerId!=touch.id)return;
+  if(e.type=='pointerup'&&!touch.moved&&performance.now()-touch.t<300)jump();
+  touch=drag=null;
+};
+addEventListener('pointerup',lift);addEventListener('pointercancel',lift);
+addEventListener('contextmenu',e=>e.preventDefault());
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
 
 function update(dt){
   slow-=dt;
   const speed=cur?9:slow>0?16:boost>0?40:28;
   dist+=speed*dt;boost-=dt;safe-=dt;msgT-=dt;if(msgT<=0)$('toast').textContent='';
-  vx+=(((keys.R?1:0)-(keys.L?1:0))*11-vx)*Math.min(1,dt*10);
+  vx+=((drag===null?((keys.R?1:0)-(keys.L?1:0))*11:Math.max(-16,Math.min(16,(drag-x)*10)))-vx)*Math.min(1,dt*12);
   x=Math.max(-4,Math.min(4,x+vx*dt));
   vy-=28*dt;h=Math.max(0,h+vy*dt);if(h==0)vy=0;
   if(!cur){
